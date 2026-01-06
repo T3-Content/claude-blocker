@@ -202,9 +202,14 @@ function renderState(state: PublicState): void {
     status.textContent = "Waiting for Claude Code";
     hint.textContent = "Open a terminal and start Claude Code";
   } else {
+    const idleSessions = state.sessions - state.working;
     message.textContent = "Your job finished!";
     setDotColor(dot, "green");
-    status.textContent = `${state.sessions} session${state.sessions > 1 ? "s" : ""} idle`;
+    if (state.sessions === 1) {
+      status.textContent = "1 session idle";
+    } else {
+      status.textContent = `${idleSessions} of ${state.sessions} sessions idle`;
+    }
     hint.textContent = "Type a prompt in Claude Code to unblock";
   }
 }
