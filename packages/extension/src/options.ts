@@ -30,6 +30,7 @@ const siteCount = document.getElementById("site-count") as HTMLElement;
 const bypassBtn = document.getElementById("bypass-btn") as HTMLButtonElement;
 const bypassText = document.getElementById("bypass-text") as HTMLElement;
 const bypassStatus = document.getElementById("bypass-status") as HTMLElement;
+const alwaysWorkingToggle = document.getElementById("always-working-toggle") as HTMLInputElement;
 
 let bypassCountdown: ReturnType<typeof setInterval> | null = null;
 let currentDomains: string[] = [];
@@ -44,6 +45,24 @@ async function loadDomains(): Promise<string[]> {
         chrome.storage.sync.set({ blockedDomains: DEFAULT_DOMAINS });
         resolve(DEFAULT_DOMAINS);
       }
+    });
+  });
+}
+
+// Load always working setting
+async function loadAlwaysWorking(): Promise<boolean> {
+  return new Promise((resolve) => {
+    chrome.storage.sync.get(["alwaysWorking"], (result) => {
+      resolve(result.alwaysWorking ?? false);
+    });
+  });
+}
+
+// Save always working setting
+async function saveAlwaysWorking(enabled: boolean): Promise<void> {
+  return new Promise((resolve) => {
+    chrome.storage.sync.set({ alwaysWorking: enabled }, () => {
+      resolve();
     });
   });
 }
@@ -249,6 +268,10 @@ bypassBtn.addEventListener("click", () => {
   });
 });
 
+alwaysWorkingToggle.addEventListener("change", async () => {
+  await saveAlwaysWorking(alwaysWorkingToggle.checked);
+});
+
 // Listen for state broadcasts
 chrome.runtime.onMessage.addListener((message) => {
   if (message.type === "STATE") {
@@ -260,6 +283,10 @@ chrome.runtime.onMessage.addListener((message) => {
 async function init(): Promise<void> {
   currentDomains = await loadDomains();
   renderDomains();
+
+  // Load always working setting
+  alwaysWorkingToggle.checked = await loadAlwaysWorking();
+
   refreshState();
 }
 

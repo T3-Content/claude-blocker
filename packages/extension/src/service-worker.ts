@@ -12,6 +12,7 @@ interface State {
   working: number;
   waitingForInput: number;
   bypassUntil: number | null;
+  alwaysWorking: boolean;
 }
 
 const state: State = {
@@ -20,6 +21,7 @@ const state: State = {
   working: 0,
   waitingForInput: 0,
   bypassUntil: null,
+  alwaysWorking: false,
 };
 
 let websocket: WebSocket | null = null;
@@ -34,12 +36,28 @@ chrome.storage.sync.get(["bypassUntil"], (result) => {
   }
 });
 
+// Load always working setting from storage on startup
+chrome.storage.sync.get(["alwaysWorking"], (result) => {
+  state.alwaysWorking = result.alwaysWorking ?? false;
+});
+
 // Compute derived state
 function getPublicState() {
   const bypassActive = state.bypassUntil !== null && state.bypassUntil > Date.now();
-  // Don't block if waiting for input - only block when truly idle
-  const isIdle = state.working === 0 && state.waitingForInput === 0;
-  const shouldBlock = !bypassActive && (isIdle || !state.serverConnected);
+
+  // Calculate blocking based on mode
+  let shouldBlock: boolean;
+  if (state.alwaysWorking) {
+    // Always Working mode: block unless ALL sessions are working
+    // Also block if no sessions exist
+    shouldBlock = !bypassActive && (
+      state.sessions === 0 || state.working < state.sessions || !state.serverConnected
+    );
+  } else {
+    // Standard mode: block only when NO session is working
+    const isIdle = state.working === 0 && state.waitingForInput === 0;
+    shouldBlock = !bypassActive && (isIdle || !state.serverConnected);
+  }
 
   return {
     serverConnected: state.serverConnected,
@@ -49,6 +67,7 @@ function getPublicState() {
     blocked: shouldBlock,
     bypassActive,
     bypassUntil: state.bypassUntil,
+    alwaysWorking: state.alwaysWorking,
   };
 }
 
@@ -177,6 +196,14 @@ setInterval(() => {
     broadcast();
   }
 }, 5000);
+
+// Listen for settings changes
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "sync" && changes.alwaysWorking !== undefined) {
+    state.alwaysWorking = changes.alwaysWorking.newValue ?? false;
+    broadcast();
+  }
+});
 
 // Start
 connect();
