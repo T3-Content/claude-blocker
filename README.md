@@ -1,36 +1,45 @@
 # Claude Blocker
 
-Block distracting websites unless [Claude Code](https://claude.ai/claude-code) is actively running inference.
+Block distracting websites unless [Claude Code](https://claude.ai/claude-code) or [OpenCode](https://opencode.ai) is actively running inference.
 
-**The premise is simple:** if Claude is working, you should be too. When Claude stops, your distractions come back.
+**The premise is simple:** if your AI coding agent is working, you should be too. When it stops, your distractions come back.
 
 ## How It Works
 
 ```
-┌─────────────────┐     hooks      ┌─────────────────┐    websocket    ┌─────────────────┐
-│   Claude Code   │ ─────────────► │  Blocker Server │ ◄─────────────► │ Chrome Extension│
-│   (terminal)    │                │  (localhost)    │                 │   (browser)     │
-└─────────────────┘                └─────────────────┘                 └─────────────────┘
-       │                                   │                                   │
-       │ UserPromptSubmit                  │ tracks sessions                   │ blocks sites
-       │ PreToolUse                        │ broadcasts state                  │ shows modal
-       │ Stop                              │                                   │ bypass button
-       └───────────────────────────────────┴───────────────────────────────────┘
+┌─────────────────┐                  ┌─────────────────┐    websocket    ┌─────────────────┐
+│   Claude Code   │ ────hooks────►   │                 │ ◄─────────────► │ Chrome Extension│
+│   (terminal)    │                  │  Blocker Server │                 │   (browser)     │
+└─────────────────┘                  │  (localhost)    │                 └─────────────────┘
+                                     │                 │                         │
+┌─────────────────┐                  │ tracks sessions │                   blocks sites
+│    OpenCode     │ ────plugin────►  │ broadcasts state│                   shows modal
+│   (terminal)    │                  │                 │                   bypass button
+└─────────────────┘                  └─────────────────┘
 ```
 
 1. **Claude Code hooks** notify the server when you submit a prompt or when Claude finishes
-2. **Blocker server** tracks all Claude Code sessions and their working/idle states
-3. **Chrome extension** blocks configured sites when no session is actively working
+2. **OpenCode plugin** notifies the server of session and permission events
+3. **Blocker server** tracks all coding sessions and their working/idle states
+4. **Chrome extension** blocks configured sites when no session is actively working
 
 ## Quick Start
 
 ### 1. Install the server
 
 ```bash
-npx claude-blocker --setup
+npx claude-blocker --setup-all
 ```
 
-This installs the Claude Code hooks and starts the server. The hooks are configured in `~/.claude/settings.json`.
+This installs both:
+- Claude Code hooks in `~/.claude/settings.json`
+- OpenCode plugin in `~/.config/opencode/plugin/claude-blocker.ts`
+
+Or set up individually:
+```bash
+npx claude-blocker --setup           # Claude Code only
+npx claude-blocker --opencode-setup  # OpenCode only
+```
 
 ### 2. Install the Chrome extension
 
@@ -39,21 +48,27 @@ This installs the Claude Code hooks and starts the server. The hooks are configu
 
 ### 3. Configure blocked sites
 
-Click the extension icon → Settings to add sites you want blocked when Claude is idle.
+Click the extension icon → Settings to add sites you want blocked when your agents are idle.
 
 Default blocked sites: `x.com`, `youtube.com`
 
 ## Server CLI
 
 ```bash
-# Start with auto-setup (recommended for first run)
-npx claude-blocker --setup
+# Start with auto-setup (prompts for which agents to configure on first run)
+npx claude-blocker
+
+# Setup options
+npx claude-blocker --setup             # Configure Claude Code hooks only
+npx claude-blocker --opencode-setup    # Install OpenCode plugin only
+npx claude-blocker --setup-all         # Setup both Claude Code and OpenCode
+
+# Remove hooks/plugins
+npx claude-blocker --remove            # Remove Claude Code hooks
+npx claude-blocker --opencode-remove   # Remove OpenCode plugin
 
 # Start on custom port
 npx claude-blocker --port 9000
-
-# Remove hooks from Claude Code settings
-npx claude-blocker --remove
 
 # Show help
 npx claude-blocker --help
@@ -61,9 +76,11 @@ npx claude-blocker --help
 
 ## Features
 
+- **Multi-agent support** — Works with Claude Code, OpenCode, or both
 - **Soft blocking** — Sites show a modal overlay, not a hard block
 - **Real-time updates** — No page refresh needed when state changes
-- **Multi-session support** — Tracks multiple Claude Code instances
+- **Multi-session support** — Tracks multiple Claude Code and OpenCode instances
+- **Per-agent status** — Extension shows individual status for each agent
 - **Emergency bypass** — 5-minute bypass, once per day
 - **Configurable sites** — Add/remove sites from extension settings
 - **Works offline** — Blocks everything when server isn't running (safety default)
@@ -72,7 +89,7 @@ npx claude-blocker --help
 
 - Node.js 18+
 - Chrome (or Chromium-based browser)
-- [Claude Code](https://claude.ai/claude-code)
+- [Claude Code](https://claude.ai/claude-code) and/or [OpenCode](https://opencode.ai)
 
 ## Development
 

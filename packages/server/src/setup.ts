@@ -3,6 +3,13 @@ import { homedir } from "os";
 import { join } from "path";
 import { DEFAULT_PORT } from "@claude-blocker/shared";
 
+// Re-export OpenCode plugin functions
+export {
+  setupOpenCodePlugin,
+  removeOpenCodePlugin,
+  isOpenCodePluginInstalled,
+} from "./opencode-plugin.js";
+
 interface ClaudeSettings {
   hooks?: Record<string, unknown[]>;
   [key: string]: unknown;
