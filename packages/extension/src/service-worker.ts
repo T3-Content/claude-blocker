@@ -5,20 +5,25 @@ const KEEPALIVE_INTERVAL = 20_000;
 const RECONNECT_BASE_DELAY = 1_000;
 const RECONNECT_MAX_DELAY = 30_000;
 
-// The actual state - service worker is single source of truth
-interface State {
-  serverConnected: boolean;
+// Per-agent stats
+interface AgentStats {
   sessions: number;
   working: number;
   waitingForInput: number;
+}
+
+// The actual state - service worker is single source of truth
+interface State {
+  serverConnected: boolean;
+  claude: AgentStats;
+  opencode: AgentStats;
   bypassUntil: number | null;
 }
 
 const state: State = {
   serverConnected: false,
-  sessions: 0,
-  working: 0,
-  waitingForInput: 0,
+  claude: { sessions: 0, working: 0, waitingForInput: 0 },
+  opencode: { sessions: 0, working: 0, waitingForInput: 0 },
   bypassUntil: null,
 };
 
@@ -37,15 +42,18 @@ chrome.storage.sync.get(["bypassUntil"], (result) => {
 // Compute derived state
 function getPublicState() {
   const bypassActive = state.bypassUntil !== null && state.bypassUntil > Date.now();
-  // Don't block if waiting for input - only block when truly idle
-  const isIdle = state.working === 0 && state.waitingForInput === 0;
-  const shouldBlock = !bypassActive && (isIdle || !state.serverConnected);
+
+  // Check if either agent is active (working or waiting for input)
+  const claudeActive = state.claude.working > 0 || state.claude.waitingForInput > 0;
+  const opencodeActive = state.opencode.working > 0 || state.opencode.waitingForInput > 0;
+
+  // Block if neither agent is active, OR if server is disconnected (safety default)
+  const shouldBlock = !bypassActive && (!claudeActive && !opencodeActive || !state.serverConnected);
 
   return {
     serverConnected: state.serverConnected,
-    sessions: state.sessions,
-    working: state.working,
-    waitingForInput: state.waitingForInput,
+    claude: state.claude,
+    opencode: state.opencode,
     blocked: shouldBlock,
     bypassActive,
     bypassUntil: state.bypassUntil,
@@ -84,9 +92,9 @@ function connect() {
       try {
         const msg = JSON.parse(event.data);
         if (msg.type === "state") {
-          state.sessions = msg.sessions;
-          state.working = msg.working;
-          state.waitingForInput = msg.waitingForInput ?? 0;
+          // Update per-agent stats
+          state.claude = msg.claude || { sessions: 0, working: 0, waitingForInput: 0 };
+          state.opencode = msg.opencode || { sessions: 0, working: 0, waitingForInput: 0 };
           broadcast();
         }
       } catch {}

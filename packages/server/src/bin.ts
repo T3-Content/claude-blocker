@@ -2,7 +2,14 @@
 
 import { createInterface } from "readline";
 import { startServer } from "./server.js";
-import { setupHooks, removeHooks, areHooksConfigured } from "./setup.js";
+import {
+  setupHooks,
+  removeHooks,
+  areHooksConfigured,
+  setupOpenCodePlugin,
+  removeOpenCodePlugin,
+  isOpenCodePluginInstalled,
+} from "./setup.js";
 import { DEFAULT_PORT } from "@claude-blocker/shared";
 
 const args = process.argv.slice(2);
@@ -23,20 +30,24 @@ function prompt(question: string): Promise<string> {
 
 function printHelp(): void {
   console.log(`
-Claude Blocker - Block distracting sites when Claude Code isn't working
+Claude Blocker - Block distracting sites when Claude Code or OpenCode isn't working
 
 Usage:
   npx claude-blocker [options]
 
 Options:
-  --setup     Configure Claude Code hooks
-  --remove    Remove Claude Code hooks
-  --port      Server port (default: ${DEFAULT_PORT})
-  --help      Show this help message
+  --setup             Configure Claude Code hooks
+  --remove            Remove Claude Code hooks
+  --opencode-setup    Install OpenCode plugin
+  --opencode-remove   Remove OpenCode plugin
+  --setup-all         Setup both Claude Code and OpenCode
+  --port              Server port (default: ${DEFAULT_PORT})
+  --help              Show this help message
 
 Examples:
-  npx claude-blocker            # Start the server (prompts for setup on first run)
-  npx claude-blocker --port 9000
+  npx claude-blocker                  # Start the server (prompts for setup on first run)
+  npx claude-blocker --setup-all      # Setup both Claude Code and OpenCode
+  npx claude-blocker --port 9000      # Start on custom port
 `);
 }
 
@@ -46,6 +57,7 @@ async function main(): Promise<void> {
     process.exit(0);
   }
 
+  // Claude Code setup
   if (args.includes("--setup")) {
     setupHooks();
     process.exit(0);
@@ -53,6 +65,26 @@ async function main(): Promise<void> {
 
   if (args.includes("--remove")) {
     removeHooks();
+    process.exit(0);
+  }
+
+  // OpenCode setup
+  if (args.includes("--opencode-setup")) {
+    setupOpenCodePlugin();
+    process.exit(0);
+  }
+
+  if (args.includes("--opencode-remove")) {
+    removeOpenCodePlugin();
+    process.exit(0);
+  }
+
+  // Setup both
+  if (args.includes("--setup-all")) {
+    console.log("Setting up Claude Code hooks...\n");
+    setupHooks();
+    console.log("\nSetting up OpenCode plugin...\n");
+    setupOpenCodePlugin();
     process.exit(0);
   }
 
@@ -69,18 +101,51 @@ async function main(): Promise<void> {
     }
   }
 
-  // Check if hooks are configured, prompt for setup if not
-  if (!areHooksConfigured()) {
-    console.log("Claude Blocker hooks are not configured yet.\n");
-    const answer = await prompt("Would you like to set them up now? (Y/n) ");
-    const normalized = answer.trim().toLowerCase();
+  // Check if any hooks/plugins are configured, prompt for setup if not
+  const claudeConfigured = areHooksConfigured();
+  const opencodeConfigured = isOpenCodePluginInstalled();
 
-    if (normalized === "" || normalized === "y" || normalized === "yes") {
-      setupHooks();
-      console.log(""); // Add spacing before server start
-    } else {
-      console.log("\nSkipping setup. You can run 'npx claude-blocker --setup' later.\n");
+  if (!claudeConfigured && !opencodeConfigured) {
+    console.log("Claude Blocker is not configured yet.\n");
+    console.log("Which coding agents do you use?");
+    console.log("  1) Claude Code only");
+    console.log("  2) OpenCode only");
+    console.log("  3) Both Claude Code and OpenCode");
+    console.log("  4) Skip setup\n");
+
+    const answer = await prompt("Enter choice (1-4): ");
+    const choice = answer.trim();
+
+    switch (choice) {
+      case "1":
+        setupHooks();
+        break;
+      case "2":
+        setupOpenCodePlugin();
+        break;
+      case "3":
+        console.log("\nSetting up Claude Code hooks...\n");
+        setupHooks();
+        console.log("\nSetting up OpenCode plugin...\n");
+        setupOpenCodePlugin();
+        break;
+      case "4":
+        console.log("\nSkipping setup. You can run setup later with:");
+        console.log("  npx claude-blocker --setup        # For Claude Code");
+        console.log("  npx claude-blocker --opencode-setup  # For OpenCode");
+        console.log("  npx claude-blocker --setup-all    # For both\n");
+        break;
+      default:
+        console.log("\nInvalid choice. Skipping setup.\n");
     }
+
+    console.log(""); // Add spacing before server start
+  } else {
+    // Show what's configured
+    const configured: string[] = [];
+    if (claudeConfigured) configured.push("Claude Code");
+    if (opencodeConfigured) configured.push("OpenCode");
+    console.log(`Configured for: ${configured.join(", ")}\n`);
   }
 
   startServer(port);

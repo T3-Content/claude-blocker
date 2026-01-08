@@ -8,7 +8,7 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   background: #000;
   color: #fff;
-  width: 200px;
+  width: 220px;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -52,6 +52,12 @@ body {
   animation: pulse 1.5s ease-in-out infinite;
 }
 
+.status-dot.waiting {
+  background: #5e5ce6;
+  box-shadow: 0 0 8px rgba(94, 92, 230, 0.6);
+  animation: pulse 2s ease-in-out infinite;
+}
+
 @keyframes pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.5; }
@@ -87,8 +93,10 @@ body {
   color: #ffd60a;
 }
 
-.stats {
+/* Agent list */
+.agents {
   display: flex;
+  flex-direction: column;
   gap: 1px;
   background: #1c1c1e;
   border-radius: 10px;
@@ -96,30 +104,59 @@ body {
   margin-bottom: 12px;
 }
 
-.stat {
-  flex: 1;
+.agent {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  padding: 12px 8px;
+  justify-content: space-between;
+  padding: 10px 12px;
   background: #1c1c1e;
 }
 
-.stat-value {
-  font-size: 24px;
-  font-weight: 600;
-  font-feature-settings: "tnum";
-  letter-spacing: -1px;
-  line-height: 1;
-  margin-bottom: 4px;
+.agent-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
-.stat-label {
-  font-size: 10px;
+.agent-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #333;
+  flex-shrink: 0;
+}
+
+.agent-dot.working {
+  background: #ffd60a;
+  box-shadow: 0 0 6px rgba(255, 214, 10, 0.6);
+  animation: pulse 1.5s ease-in-out infinite;
+}
+
+.agent-dot.waiting {
+  background: #5e5ce6;
+  box-shadow: 0 0 6px rgba(94, 92, 230, 0.6);
+  animation: pulse 2s ease-in-out infinite;
+}
+
+.agent-dot.idle {
+  background: #30d158;
+  box-shadow: 0 0 6px rgba(48, 209, 88, 0.4);
+}
+
+.agent-dot.offline {
+  background: #48484a;
+}
+
+.agent-name {
+  font-size: 12px;
   font-weight: 500;
+  color: #fff;
+}
+
+.agent-status {
+  font-size: 11px;
   color: #666;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+  font-feature-settings: "tnum";
 }
 
 .settings-btn {
