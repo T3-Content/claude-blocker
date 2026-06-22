@@ -1,15 +1,17 @@
 {
   "name": "claude-blocker-monorepo",
   "private": true,
+  "packageManager": "pnpm@11.8.0",
   "workspaces": [
     "packages/*"
   ],
   "scripts": {
     "build": "pnpm -r build",
     "dev": "pnpm -r --parallel dev",
+    "test": "pnpm -r --if-present test",
     "typecheck": "pnpm -r typecheck"
   },
   "devDependencies": {
-    "typescript": "^5.7.2"
+    "typescript": "^6.0.3"
   }
 }

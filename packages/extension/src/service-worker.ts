@@ -14,6 +14,11 @@ interface State {
   bypassUntil: number | null;
 }
 
+interface StoredState {
+  bypassUntil: number | null;
+  lastBypassDate: string | null;
+}
+
 const state: State = {
   serverConnected: false,
   sessions: 0,
@@ -29,8 +34,9 @@ let retryCount = 0;
 
 // Load bypass from storage on startup
 chrome.storage.sync.get(["bypassUntil"], (result) => {
-  if (result.bypassUntil && result.bypassUntil > Date.now()) {
-    state.bypassUntil = result.bypassUntil;
+  const { bypassUntil } = result as Partial<StoredState>;
+  if (typeof bypassUntil === "number" && bypassUntil > Date.now()) {
+    state.bypassUntil = bypassUntil;
   }
 });
 
@@ -142,7 +148,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === "ACTIVATE_BYPASS") {
     const today = new Date().toDateString();
     chrome.storage.sync.get(["lastBypassDate"], (result) => {
-      if (result.lastBypassDate === today) {
+      const { lastBypassDate } = result as Partial<StoredState>;
+      if (lastBypassDate === today) {
         sendResponse({ success: false, reason: "Already used today" });
         return;
       }
@@ -157,8 +164,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === "GET_BYPASS_STATUS") {
     const today = new Date().toDateString();
     chrome.storage.sync.get(["lastBypassDate"], (result) => {
+      const { lastBypassDate } = result as Partial<StoredState>;
       sendResponse({
-        usedToday: result.lastBypassDate === today,
+        usedToday: lastBypassDate === today,
         bypassActive: state.bypassUntil !== null && state.bypassUntil > Date.now(),
         bypassUntil: state.bypassUntil,
       });

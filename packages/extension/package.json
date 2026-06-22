@@ -7,14 +7,14 @@
     "build": "tsup src/service-worker.ts src/content-script.ts src/popup.ts src/options.ts --format iife --out-dir dist --clean && node scripts/generate-icons.mjs && cp src/popup.html src/popup.css src/options.html src/options.css manifest.json dist/",
     "dev": "pnpm build --watch",
     "typecheck": "tsc --noEmit",
-    "pack": "node scripts/pack-crx.mjs",
-    "zip": "cd dist && zip -r ../claude-blocker.zip ."
+    "pack": "pnpm zip",
+    "zip": "node scripts/zip-extension.mjs"
   },
   "devDependencies": {
-    "@types/chrome": "^0.0.287",
-    "crx": "^5.0.1",
-    "sharp": "^0.34.5",
-    "tsup": "^8.3.5",
-    "typescript": "^5.7.2"
+    "archiver": "^8.0.0",
+    "@types/chrome": "^0.2.0",
+    "sharp": "^0.35.2",
+    "tsup": "^8.5.1",
+    "typescript": "^6.0.3"
   }
 }

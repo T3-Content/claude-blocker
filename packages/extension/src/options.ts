@@ -30,6 +30,7 @@ const siteCount = document.getElementById("site-count") as HTMLElement;
 const bypassBtn = document.getElementById("bypass-btn") as HTMLButtonElement;
 const bypassText = document.getElementById("bypass-text") as HTMLElement;
 const bypassStatus = document.getElementById("bypass-status") as HTMLElement;
+const extensionVersion = document.getElementById("extension-version") as HTMLElement;
 
 let bypassCountdown: ReturnType<typeof setInterval> | null = null;
 let currentDomains: string[] = [];
@@ -258,6 +259,7 @@ chrome.runtime.onMessage.addListener((message) => {
 
 // Initialize
 async function init(): Promise<void> {
+  extensionVersion.textContent = `v${chrome.runtime.getManifest().version}`;
   currentDomains = await loadDomains();
   renderDomains();
   refreshState();

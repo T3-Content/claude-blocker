@@ -1,18 +1,37 @@
 import type { Session, HookPayload, ServerMessage } from "./types.js";
-import { SESSION_TIMEOUT_MS, USER_INPUT_TOOLS } from "./types.js";
+import {
+  SESSION_TIMEOUT_MS,
+  USER_INPUT_NOTIFICATIONS,
+  USER_INPUT_TOOLS,
+} from "./types.js";
 
 type StateChangeCallback = (message: ServerMessage) => void;
 
-class SessionState {
+export interface SessionStateOptions {
+  cleanupIntervalMs?: number;
+  sessionTimeoutMs?: number;
+  startCleanupInterval?: boolean;
+  now?: () => number;
+}
+
+export class SessionState {
   private sessions: Map<string, Session> = new Map();
   private listeners: Set<StateChangeCallback> = new Set();
   private cleanupInterval: NodeJS.Timeout | null = null;
+  private readonly sessionTimeoutMs: number;
+  private readonly now: () => number;
 
-  constructor() {
-    // Start cleanup interval for stale sessions
-    this.cleanupInterval = setInterval(() => {
-      this.cleanupStaleSessions();
-    }, 30_000); // Check every 30 seconds
+  constructor(options: SessionStateOptions = {}) {
+    this.sessionTimeoutMs = options.sessionTimeoutMs ?? SESSION_TIMEOUT_MS;
+    this.now = options.now ?? Date.now;
+
+    if (options.startCleanupInterval !== false) {
+      // Start cleanup interval for stale sessions.
+      this.cleanupInterval = setInterval(() => {
+        this.cleanupStaleSessions();
+      }, options.cleanupIntervalMs ?? 30_000);
+      this.cleanupInterval.unref?.();
+    }
   }
 
   subscribe(callback: StateChangeCallback): () => void {
@@ -37,7 +56,7 @@ class SessionState {
     ).length;
     return {
       type: "state",
-      blocked: working === 0,
+      blocked: working === 0 && waitingForInput === 0,
       sessions: sessions.length,
       working,
       waitingForInput,
@@ -52,7 +71,7 @@ class SessionState {
         this.sessions.set(session_id, {
           id: session_id,
           status: "idle",
-          lastActivity: new Date(),
+          lastActivity: this.getCurrentDate(),
           cwd: payload.cwd,
         });
         console.log("Claude Code session connected");
@@ -68,19 +87,24 @@ class SessionState {
         const promptSession = this.sessions.get(session_id)!;
         promptSession.status = "working";
         promptSession.waitingForInputSince = undefined;
-        promptSession.lastActivity = new Date();
+        promptSession.lastActivity = this.getCurrentDate();
         break;
 
+      case "Elicitation":
       case "PreToolUse":
         this.ensureSession(session_id, payload.cwd);
         const toolSession = this.sessions.get(session_id)!;
         // Check if this is a user input tool
-        if (payload.tool_name && USER_INPUT_TOOLS.includes(payload.tool_name)) {
+        if (
+          hook_event_name === "Elicitation" ||
+          (payload.tool_name && USER_INPUT_TOOLS.includes(payload.tool_name))
+        ) {
           toolSession.status = "waiting_for_input";
-          toolSession.waitingForInputSince = new Date();
+          toolSession.waitingForInputSince = this.getCurrentDate();
         } else if (toolSession.status === "waiting_for_input") {
           // If waiting for input, only reset after 500ms (to ignore immediate tool calls like Edit)
-          const elapsed = Date.now() - (toolSession.waitingForInputSince?.getTime() ?? 0);
+          const elapsed =
+            this.now() - (toolSession.waitingForInputSince?.getTime() ?? 0);
           if (elapsed > 500) {
             toolSession.status = "working";
             toolSession.waitingForInputSince = undefined;
@@ -88,15 +112,38 @@ class SessionState {
         } else {
           toolSession.status = "working";
         }
-        toolSession.lastActivity = new Date();
+        toolSession.lastActivity = this.getCurrentDate();
+        break;
+
+      case "ElicitationResult":
+        this.ensureSession(session_id, payload.cwd);
+        const elicitationSession = this.sessions.get(session_id)!;
+        elicitationSession.status = "working";
+        elicitationSession.waitingForInputSince = undefined;
+        elicitationSession.lastActivity = this.getCurrentDate();
+        break;
+
+      case "Notification":
+        this.ensureSession(session_id, payload.cwd);
+        const notificationSession = this.sessions.get(session_id)!;
+        if (
+          payload.notification_type &&
+          USER_INPUT_NOTIFICATIONS.includes(payload.notification_type)
+        ) {
+          notificationSession.status = "waiting_for_input";
+          notificationSession.waitingForInputSince = this.getCurrentDate();
+        }
+        notificationSession.lastActivity = this.getCurrentDate();
         break;
 
       case "Stop":
+      case "StopFailure":
         this.ensureSession(session_id, payload.cwd);
         const idleSession = this.sessions.get(session_id)!;
         if (idleSession.status === "waiting_for_input") {
           // If waiting for input, only reset after 500ms (to ignore immediate Stop after AskUserQuestion)
-          const elapsed = Date.now() - (idleSession.waitingForInputSince?.getTime() ?? 0);
+          const elapsed =
+            this.now() - (idleSession.waitingForInputSince?.getTime() ?? 0);
           if (elapsed > 500) {
             idleSession.status = "idle";
             idleSession.waitingForInputSince = undefined;
@@ -104,7 +151,7 @@ class SessionState {
         } else {
           idleSession.status = "idle";
         }
-        idleSession.lastActivity = new Date();
+        idleSession.lastActivity = this.getCurrentDate();
         break;
     }
 
@@ -116,7 +163,7 @@ class SessionState {
       this.sessions.set(sessionId, {
         id: sessionId,
         status: "idle",
-        lastActivity: new Date(),
+        lastActivity: this.getCurrentDate(),
         cwd,
       });
       console.log("Claude Code session connected");
@@ -124,11 +171,11 @@ class SessionState {
   }
 
   private cleanupStaleSessions(): void {
-    const now = Date.now();
+    const now = this.now();
     let removed = 0;
 
     for (const [id, session] of this.sessions) {
-      if (now - session.lastActivity.getTime() > SESSION_TIMEOUT_MS) {
+      if (now - session.lastActivity.getTime() > this.sessionTimeoutMs) {
         this.sessions.delete(id);
         removed++;
       }
@@ -139,13 +186,27 @@ class SessionState {
     }
   }
 
-  getStatus(): { blocked: boolean; sessions: Session[] } {
+  getStatus(): {
+    blocked: boolean;
+    sessions: Session[];
+    working: number;
+    waitingForInput: number;
+  } {
     const sessions = Array.from(this.sessions.values());
     const working = sessions.filter((s) => s.status === "working").length;
+    const waitingForInput = sessions.filter(
+      (s) => s.status === "waiting_for_input"
+    ).length;
     return {
-      blocked: working === 0,
+      blocked: working === 0 && waitingForInput === 0,
       sessions,
+      working,
+      waitingForInput,
     };
+  }
+
+  cleanupNow(): void {
+    this.cleanupStaleSessions();
   }
 
   destroy(): void {
@@ -154,6 +215,10 @@ class SessionState {
     }
     this.sessions.clear();
     this.listeners.clear();
+  }
+
+  private getCurrentDate(): Date {
+    return new Date(this.now());
   }
 }
 

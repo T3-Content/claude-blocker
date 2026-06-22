@@ -5,10 +5,15 @@ export interface HookPayload {
     | "UserPromptSubmit"
     | "PreToolUse"
     | "Stop"
+    | "StopFailure"
     | "SessionStart"
-    | "SessionEnd";
+    | "SessionEnd"
+    | "Notification"
+    | "Elicitation"
+    | "ElicitationResult";
   tool_name?: string;
   tool_input?: Record<string, unknown>;
+  notification_type?: string;
   cwd?: string;
   transcript_path?: string;
 }
@@ -16,15 +21,35 @@ export interface HookPayload {
 // Session state tracked by server
 export interface Session {
   id: string;
-  status: "idle" | "working";
+  status: "idle" | "working" | "waiting_for_input";
   lastActivity: Date;
+  waitingForInputSince?: Date;
   cwd?: string;
 }
 
 // WebSocket messages from server to extension
 export type ServerMessage =
-  | { type: "state"; blocked: boolean; sessions: number; working: number }
+  | {
+      type: "state";
+      blocked: boolean;
+      sessions: number;
+      working: number;
+      waitingForInput: number;
+    }
   | { type: "pong" };
+
+// Tools/notifications that indicate Claude is waiting for user input.
+export const USER_INPUT_TOOLS = [
+  "AskUserQuestion",
+  "ask_user",
+  "ask_human",
+];
+
+export const USER_INPUT_NOTIFICATIONS = [
+  "permission_prompt",
+  "idle_prompt",
+  "elicitation_dialog",
+];
 
 // WebSocket messages from extension to server
 export type ClientMessage = { type: "ping" } | { type: "subscribe" };
@@ -37,7 +62,7 @@ export interface ExtensionState {
 }
 
 // Default blocked domains
-export const DEFAULT_BLOCKED_DOMAINS = ["x.com", "twitter.com"];
+export const DEFAULT_BLOCKED_DOMAINS = ["x.com", "youtube.com"];
 
 // Server configuration
 export const DEFAULT_PORT = 8765;

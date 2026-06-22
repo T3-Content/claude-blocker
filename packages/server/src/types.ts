@@ -5,10 +5,15 @@ export interface HookPayload {
     | "UserPromptSubmit"
     | "PreToolUse"
     | "Stop"
+    | "StopFailure"
     | "SessionStart"
-    | "SessionEnd";
+    | "SessionEnd"
+    | "Notification"
+    | "Elicitation"
+    | "ElicitationResult";
   tool_name?: string;
   tool_input?: Record<string, unknown>;
+  notification_type?: string;
   cwd?: string;
   transcript_path?: string;
 }
@@ -38,6 +43,12 @@ export const USER_INPUT_TOOLS = [
   "AskUserQuestion",
   "ask_user",
   "ask_human",
+];
+
+export const USER_INPUT_NOTIFICATIONS = [
+  "permission_prompt",
+  "idle_prompt",
+  "elicitation_dialog",
 ];
 
 // WebSocket messages from extension to server

@@ -1,13 +1,39 @@
-import { createServer, type IncomingMessage, type ServerResponse } from "http";
+import {
+  createServer,
+  type IncomingMessage,
+  type Server as HttpServer,
+  type ServerResponse,
+} from "http";
+import type { AddressInfo } from "net";
 import { WebSocketServer, WebSocket } from "ws";
 import type { HookPayload, ClientMessage } from "./types.js";
 import { DEFAULT_PORT } from "./types.js";
 import { state } from "./state.js";
 
+const MAX_HOOK_BODY_BYTES = 1_000_000;
+
+export interface StartServerOptions {
+  handleSignals?: boolean;
+  host?: string;
+  log?: boolean;
+}
+
+export interface BlockerServer {
+  httpServer: HttpServer;
+  webSocketServer: WebSocketServer;
+  close: () => Promise<void>;
+}
+
 function parseBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
     let body = "";
-    req.on("data", (chunk) => (body += chunk));
+    req.on("data", (chunk: Buffer) => {
+      body += chunk;
+      if (Buffer.byteLength(body) > MAX_HOOK_BODY_BYTES) {
+        reject(new Error("Request body too large"));
+        req.destroy();
+      }
+    });
     req.on("end", () => resolve(body));
     req.on("error", reject);
   });
@@ -18,7 +44,10 @@ function sendJson(res: ServerResponse, data: unknown, status = 200): void {
   res.end(JSON.stringify(data));
 }
 
-export function startServer(port: number = DEFAULT_PORT): void {
+export function startServer(
+  port: number = DEFAULT_PORT,
+  options: StartServerOptions = {}
+): BlockerServer {
   const server = createServer(async (req, res) => {
     // CORS headers for local development
     res.setHeader("Access-Control-Allow-Origin", "*");
@@ -52,8 +81,12 @@ export function startServer(port: number = DEFAULT_PORT): void {
 
         state.handleHook(payload);
         sendJson(res, { ok: true });
-      } catch {
-        sendJson(res, { error: "Invalid JSON" }, 400);
+      } catch (error) {
+        const message =
+          error instanceof Error && error.message === "Request body too large"
+            ? "Request body too large"
+            : "Invalid JSON";
+        sendJson(res, { error: message }, message === "Invalid JSON" ? 400 : 413);
       }
       return;
     }
@@ -97,14 +130,20 @@ export function startServer(port: number = DEFAULT_PORT): void {
     });
   });
 
-  server.listen(port, () => {
+  server.listen(port, options.host, () => {
+    if (options.log === false) {
+      return;
+    }
+
+    const address = server.address() as AddressInfo | null;
+    const actualPort = address?.port ?? port;
     console.log(`
 ┌─────────────────────────────────────┐
 │                                     │
 │   Claude Blocker Server             │
 │                                     │
-│   HTTP:      http://localhost:${port}  │
-│   WebSocket: ws://localhost:${port}/ws │
+│   HTTP:      http://localhost:${actualPort}  │
+│   WebSocket: ws://localhost:${actualPort}/ws │
 │                                     │
 │   Waiting for Claude Code hooks...  │
 │                                     │
@@ -112,12 +151,37 @@ export function startServer(port: number = DEFAULT_PORT): void {
 `);
   });
 
-  // Graceful shutdown - use once to prevent stacking handlers
-  process.once("SIGINT", () => {
-    console.log("\nShutting down...");
-    state.destroy();
-    wss.close();
-    server.close();
-    process.exit(0);
-  });
+  const close = () =>
+    new Promise<void>((resolve, reject) => {
+      state.destroy();
+      wss.close((wsError) => {
+        if (wsError) {
+          reject(wsError);
+          return;
+        }
+
+        server.close((serverError) => {
+          if (serverError) {
+            reject(serverError);
+            return;
+          }
+
+          resolve();
+        });
+      });
+    });
+
+  if (options.handleSignals) {
+    // Graceful shutdown - use once to prevent stacking handlers.
+    process.once("SIGINT", () => {
+      console.log("\nShutting down...");
+      void close().finally(() => process.exit(0));
+    });
+  }
+
+  return {
+    httpServer: server,
+    webSocketServer: wss,
+    close,
+  };
 }

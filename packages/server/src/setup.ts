@@ -1,70 +1,174 @@
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
 import { homedir } from "os";
 import { join } from "path";
-import { DEFAULT_PORT } from "@claude-blocker/shared";
+import { DEFAULT_PORT } from "./types.js";
 
-interface ClaudeSettings {
-  hooks?: Record<string, unknown[]>;
+export interface HookHandler {
+  type?: string;
+  command?: string;
+  url?: string;
+  timeout?: number;
+  statusMessage?: string;
   [key: string]: unknown;
 }
 
-const HOOK_COMMAND = `curl -s -X POST http://localhost:${DEFAULT_PORT}/hook -H 'Content-Type: application/json' -d "$(cat)" > /dev/null 2>&1 &`;
+export interface HookMatcherGroup {
+  matcher?: string;
+  hooks?: HookHandler[];
+  [key: string]: unknown;
+}
 
-const HOOKS_CONFIG = {
-  UserPromptSubmit: [
-    {
-      hooks: [
-        {
-          type: "command",
-          command: HOOK_COMMAND,
-        },
-      ],
-    },
-  ],
-  PreToolUse: [
-    {
-      matcher: "*",
-      hooks: [
-        {
-          type: "command",
-          command: HOOK_COMMAND,
-        },
-      ],
-    },
-  ],
-  Stop: [
-    {
-      hooks: [
-        {
-          type: "command",
-          command: HOOK_COMMAND,
-        },
-      ],
-    },
-  ],
-  SessionStart: [
-    {
-      hooks: [
-        {
-          type: "command",
-          command: HOOK_COMMAND,
-        },
-      ],
-    },
-  ],
-  SessionEnd: [
-    {
-      hooks: [
-        {
-          type: "command",
-          command: HOOK_COMMAND,
-        },
-      ],
-    },
-  ],
-};
+export interface ClaudeSettings {
+  hooks?: Record<string, HookMatcherGroup[]>;
+  [key: string]: unknown;
+}
 
-export function setupHooks(): void {
+const CLAUDE_BLOCKER_STATUS = "Claude Blocker: notify local server";
+const HTTP_HOOK_EVENTS = [
+  "UserPromptSubmit",
+  "PreToolUse",
+  "Stop",
+  "StopFailure",
+  "SessionEnd",
+  "Notification",
+  "Elicitation",
+  "ElicitationResult",
+] as const;
+
+const LEGACY_HOOK_COMMAND = `curl -s -X POST http://localhost:${DEFAULT_PORT}/hook -H 'Content-Type: application/json' -d "$(cat)" > /dev/null 2>&1 &`;
+
+function createHookHandler(port: number): HookHandler {
+  return {
+    type: "http",
+    url: `http://localhost:${port}/hook`,
+    timeout: 3,
+    statusMessage: CLAUDE_BLOCKER_STATUS,
+  };
+}
+
+function createHookGroup(port: number): HookMatcherGroup {
+  return {
+    hooks: [createHookHandler(port)],
+  };
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isClaudeBlockerHttpHook(handler: HookHandler): boolean {
+  if (handler.type !== "http") {
+    return false;
+  }
+
+  return handler.statusMessage === CLAUDE_BLOCKER_STATUS;
+}
+
+function isLegacyClaudeBlockerCommand(handler: HookHandler): boolean {
+  return handler.type === "command" && handler.command === LEGACY_HOOK_COMMAND;
+}
+
+function isClaudeBlockerHook(handler: HookHandler): boolean {
+  return isClaudeBlockerHttpHook(handler) || isLegacyClaudeBlockerCommand(handler);
+}
+
+function withoutClaudeBlockerHooks(groups: unknown[]): HookMatcherGroup[] {
+  const nextGroups: HookMatcherGroup[] = [];
+
+  for (const group of groups) {
+    if (!isObject(group)) {
+      nextGroups.push(group as HookMatcherGroup);
+      continue;
+    }
+
+    const hooks = Array.isArray(group.hooks) ? (group.hooks as HookHandler[]) : [];
+    const nextHooks = hooks.filter((hook) => !isClaudeBlockerHook(hook));
+
+    if (nextHooks.length > 0 || hooks.length === 0) {
+      nextGroups.push({ ...group, hooks: nextHooks });
+    }
+  }
+
+  return nextGroups;
+}
+
+export function addClaudeBlockerHooks(
+  settings: ClaudeSettings,
+  port: number = DEFAULT_PORT
+): ClaudeSettings {
+  const next: ClaudeSettings = {
+    ...settings,
+    hooks: { ...(settings.hooks ?? {}) },
+  };
+
+  for (const eventName of HTTP_HOOK_EVENTS) {
+    const existing = Array.isArray(next.hooks?.[eventName])
+      ? next.hooks[eventName]
+      : [];
+
+    next.hooks![eventName] = [
+      ...withoutClaudeBlockerHooks(existing),
+      createHookGroup(port),
+    ];
+  }
+
+  return next;
+}
+
+export function removeClaudeBlockerHooks(settings: ClaudeSettings): ClaudeSettings {
+  const next: ClaudeSettings = {
+    ...settings,
+    hooks: settings.hooks ? { ...settings.hooks } : undefined,
+  };
+
+  if (!next.hooks) {
+    return next;
+  }
+
+  for (const [eventName, groups] of Object.entries(next.hooks)) {
+    if (!Array.isArray(groups)) {
+      continue;
+    }
+
+    const nextGroups = withoutClaudeBlockerHooks(groups);
+    if (nextGroups.length > 0) {
+      next.hooks[eventName] = nextGroups;
+    } else {
+      delete next.hooks[eventName];
+    }
+  }
+
+  if (Object.keys(next.hooks).length === 0) {
+    delete next.hooks;
+  }
+
+  return next;
+}
+
+export function hasClaudeBlockerHooks(
+  settings: ClaudeSettings,
+  port: number = DEFAULT_PORT
+): boolean {
+  const expectedUrl = `http://localhost:${port}/hook`;
+
+  return HTTP_HOOK_EVENTS.every((eventName) => {
+    const groups = settings.hooks?.[eventName];
+    if (!Array.isArray(groups)) {
+      return false;
+    }
+
+    return groups.some((group) =>
+      group.hooks?.some(
+        (hook) =>
+          hook.type === "http" &&
+          hook.url === expectedUrl &&
+          hook.statusMessage === CLAUDE_BLOCKER_STATUS
+      )
+    );
+  });
+}
+
+export function setupHooks(port: number = DEFAULT_PORT): void {
   const claudeDir = join(homedir(), ".claude");
   const settingsPath = join(claudeDir, "settings.json");
 
@@ -87,11 +191,7 @@ export function setupHooks(): void {
     }
   }
 
-  // Merge hooks (don't overwrite existing hooks for other events)
-  settings.hooks = {
-    ...settings.hooks,
-    ...HOOKS_CONFIG,
-  };
+  settings = addClaudeBlockerHooks(settings, port);
 
   // Write settings
   writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
@@ -108,8 +208,10 @@ export function setupHooks(): void {
 │   - UserPromptSubmit (work starting)            │
 │   - PreToolUse (tool executing)                 │
 │   - Stop (work finished)                        │
-│   - SessionStart (session began)                │
+│   - StopFailure (work failed)                   │
 │   - SessionEnd (session ended)                  │
+│   - Notification (user attention needed)        │
+│   - Elicitation / ElicitationResult             │
 │                                                 │
 │   Next: Run 'npx claude-blocker' to start       │
 │                                                 │
@@ -117,7 +219,7 @@ export function setupHooks(): void {
 `);
 }
 
-export function areHooksConfigured(): boolean {
+export function areHooksConfigured(port: number = DEFAULT_PORT): boolean {
   const settingsPath = join(homedir(), ".claude", "settings.json");
 
   if (!existsSync(settingsPath)) {
@@ -132,8 +234,7 @@ export function areHooksConfigured(): boolean {
       return false;
     }
 
-    // Check if at least one of our hooks is configured
-    return Object.keys(HOOKS_CONFIG).some((hookName) => hookName in settings.hooks!);
+    return hasClaudeBlockerHooks(settings, port);
   } catch {
     return false;
   }
@@ -151,21 +252,13 @@ export function removeHooks(): void {
     const content = readFileSync(settingsPath, "utf-8");
     const settings: ClaudeSettings = JSON.parse(content);
 
-    if (settings.hooks) {
-      // Remove our hooks
-      for (const hookName of Object.keys(HOOKS_CONFIG)) {
-        delete settings.hooks[hookName];
-      }
+    const nextSettings = removeClaudeBlockerHooks(settings);
 
-      // If hooks object is empty, remove it entirely
-      if (Object.keys(settings.hooks).length === 0) {
-        delete settings.hooks;
-      }
-
-      writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
+    if (JSON.stringify(nextSettings) !== JSON.stringify(settings)) {
+      writeFileSync(settingsPath, JSON.stringify(nextSettings, null, 2));
       console.log("Claude Blocker hooks removed from settings.json");
     } else {
-      console.log("No hooks found in settings.json");
+      console.log("No Claude Blocker hooks found in settings.json");
     }
   } catch (error) {
     console.error("Error removing hooks:", error);

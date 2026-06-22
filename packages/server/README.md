@@ -31,6 +31,9 @@ npx claude-blocker --setup
 # Custom port
 npx claude-blocker --port 9000
 
+# Configure hooks for a custom port
+npx claude-blocker --setup --port 9000
+
 # Remove hooks from Claude Code
 npx claude-blocker --remove
 
@@ -40,15 +43,16 @@ npx claude-blocker --help
 
 ## How It Works
 
-1. **Hooks** — The `--setup` command adds hooks to `~/.claude/settings.json` that notify the server when:
+1. **Hooks** — The `--setup` command adds native HTTP hooks to `~/.claude/settings.json` that notify the server when:
    - You submit a prompt (`UserPromptSubmit`)
    - Claude uses a tool (`PreToolUse`)
-   - Claude finishes (`Stop`)
-   - A session starts/ends (`SessionStart`, `SessionEnd`)
+   - Claude asks for input (`Notification`, `Elicitation`, `ElicitationResult`)
+   - Claude finishes (`Stop`, `StopFailure`)
+   - A session ends (`SessionEnd`)
 
 2. **Server** — Runs on localhost and:
    - Tracks all active Claude Code sessions
-   - Knows when sessions are "working" vs "idle"
+   - Knows when sessions are "working", "waiting for input", or "idle"
    - Broadcasts state via WebSocket to the Chrome extension
 
 3. **Extension** — Connects to the server and:
@@ -74,7 +78,8 @@ Connect to `ws://localhost:8765/ws` to receive real-time state updates:
   "type": "state",
   "blocked": true,
   "sessions": 1,
-  "working": 0
+  "working": 0,
+  "waitingForInput": 0
 }
 ```
 
@@ -92,7 +97,7 @@ startServer(9000);
 
 ## Requirements
 
-- Node.js 18+
+- Node.js 22+
 - [Claude Code](https://claude.ai/claude-code)
 
 ## License
